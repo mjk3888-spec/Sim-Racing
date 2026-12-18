@@ -57,6 +57,13 @@ let _liveRetryTimer = null;
 let _liveRenderTimer = null;
 let _livePeers = [];
 let _liveSeeded = false;
+/* Telemetry from the iRacing bridge (bridge/luminary_bridge.py), per entry:
+   { track, fuel, swaps: { lap: record } }. Kept OUT of S on purpose: it is a
+   live feed, not something this device owns, so it is never persisted to
+   localStorage and never diffed or sent back up by liveOnLocalChange(). */
+let LIVE_CAR = {};
+let _liveSwapQueue = [];
+const LIVE_SWAP_FRESH_MS = 30 * 60000;
 
 /* ---------- flattening S into syncable paths ---------- */
 
@@ -155,6 +162,17 @@ function liveApplyPath(path, value) {
   if (rest[0] === 'checks' && rest[1]) { if (!t.checks) t.checks = {}; t.checks[rest[1]] = value || []; return mark('goals'); }
   if (rest[0] === 'schMeta' && rest[1]) { if (!t.schMeta) t.schMeta = {}; t.schMeta[rest[1]] = value; return mark('log'); }
   if (rest[0] === 'avail' && rest[1]) { if (!t.avail) t.avail = {}; t.avail[rest.slice(1).join('/')] = value; return mark('avail'); }
+  if (rest[0] === 'live' && rest[1]) {
+    // From the bridge. Every entry's feed is kept so the car list could show
+    // it later; only the active entry's swaps touch the schedule.
+    const car = LIVE_CAR[id] || (LIVE_CAR[id] = { track: null, fuel: null, swaps: {} });
+    if (rest[1] === 'track' || rest[1] === 'fuel') car[rest[1]] = value || null;
+    else if (rest[1] === 'swap' && rest[2] && value) {
+      car.swaps[rest[2]] = value;
+      if (isActive) _liveSwapQueue.push(value);
+    }
+    return 'live';
+  }
   if (rest[0] === 'stint' && rest[1] && rest[2]) {
     const num = parseInt(rest[1], 10);
     const st = (t.stints || []).find(x => x.num === num);
@@ -222,6 +240,13 @@ function liveFlushQueue() {
 function liveScheduleRender(kinds) {
   clearTimeout(_liveRenderTimer);
   _liveRenderTimer = setTimeout(() => {
+    // Telemetry alone needs no rebuild: the screens that show it redraw every
+    // second anyway. Skipping the full render keeps a lap tick cheap.
+    if (kinds.size === 1 && kinds.has('live')) {
+      kinds.clear();
+      liveProcessSwaps();
+      return;
+    }
     _liveApplying = true;
     try {
       // A config change alters the schedule shape, so rebuild it. buildStints()
@@ -238,7 +263,107 @@ function liveScheduleRender(kinds) {
       _lp();
     } finally { _liveApplying = false; }
     kinds.clear();
+    liveProcessSwaps();
   }, 120);
+}
+
+/* ---------- driver swaps from the iRacing bridge ---------- */
+
+/* A swap reported by the bridge closes the stint the outgoing driver was in,
+   exactly as tapping Mark Done with the end time, laps and position would.
+
+   Which stint: of the stints not yet closed that had started by the swap, the
+   one whose planned end is nearest to it. Not simply the earliest open stint,
+   because if nobody logged stints 1 and 2, a swap at the end of stint 3 must
+   close stint 3, not stint 1.
+
+   Never twice: the race log entry it writes carries the swap's key, and every
+   device checks for it. Several devices may apply the same swap at once; they
+   write identical values, so last write wins is harmless.
+
+   Only fresh swaps (30 minutes): one replayed from an old snapshot is history,
+   not news. */
+function liveApplyBridgeSwap(rec) {
+  if (!rec || !rec.at || rec.lap == null) return false;
+  if (Math.abs(Date.now() - rec.at) > LIVE_SWAP_FRESH_MS) return false;
+  const tag = 'swap/' + rec.lap;
+  if (!S.raceLog) S.raceLog = [];
+  if (S.raceLog.some(l => l.bridge === tag)) return false;
+  const stints = S.stints || [];
+  let idx = -1, best = Infinity;
+  stints.forEach((s, i) => {
+    if (s.done || s.actualEnd || s.startMs > rec.at) return;
+    const d = Math.abs(s.endMs - rec.at);
+    if (d < best) { best = d; idx = i; }
+  });
+  const pos = rec.cpos || rec.pos;
+  S.raceLog.push({
+    id: rec.at, type: 'swap', ts: rec.at, bridge: tag,
+    label: 'Driver swap from iRacing, lap ' + rec.lap + (pos ? ', ' + ordinal(pos) : ''),
+    driver: [rec.from, rec.to].filter(Boolean).join(' to ')
+  });
+  if (idx >= 0) {
+    const s = stints[idx];
+    const ae = fmtGMT(new Date(rec.at));
+    s.actualEnd = ae;
+    if (rec.stintLaps != null && rec.stintLaps >= 0) s.actualLaps = rec.stintLaps;
+    if (pos) s.position = ordinal(pos);
+    s.done = true;
+    cascade(idx, ae);
+  }
+  return true;
+}
+
+function liveProcessSwaps() {
+  if (!_liveSwapQueue.length) return;
+  const q = _liveSwapQueue.sort((a, b) => a.at - b.at);
+  _liveSwapQueue = [];
+  let changed = false;
+  q.forEach(r => { if (liveApplyBridgeSwap(r)) changed = true; });
+  if (!changed) return;
+  persist();
+  try { renderSchedule(); renderStatusLog(); updateDash(); } catch (e) {}
+  liveLog('iRacing reported a driver swap; stint closed');
+}
+
+/* The strategist's call, one tap: put the measured fuel per lap into the plan.
+   Never automatic, because it re-plans every stint from here.
+
+   The event's planned fuel per lap is the AVERAGE of the drivers' own numbers
+   (syncAvg runs inside buildStints and overwrites S.config.fpl). So the
+   measurement goes onto the driver who set it, and the average follows.
+   Only when no driver has a lap time is S.config.fpl itself the plan. */
+function liveNameKey(n) { return String(n || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function liveFuelTarget(fu) {
+  if (!fu || !fu.fpl) return null;
+  const roster = S.drivers || [];
+  const usesAvg = roster.some(d => d.lap && parseLap(d.lap) > 0);
+  if (!usesAvg) return { kind: 'event', planned: parseFloat(S.config.fpl) };
+  const k = liveNameKey(fu.drv);
+  const i = k ? roster.findIndex(d => liveNameKey(d.name) === k || (d.handle && liveNameKey(d.handle) === k)) : -1;
+  if (i < 0) return { kind: 'nomatch', name: fu.drv || '' };
+  return { kind: 'driver', idx: i, name: roster[i].name, planned: parseFloat(roster[i].fpl) };
+}
+function useLiveFuel() {
+  const car = LIVE_CAR[S.activeEntry] || LIVE_CAR[LIVE_ENTRY];
+  const fu = car && car.fuel;
+  const tgt = liveFuelTarget(fu);
+  if (!tgt || tgt.kind === 'nomatch') return false;
+  const f = fu.fpl.toFixed(2);
+  const who = tgt.kind === 'driver' ? tgt.name + "'s" : 'the event';
+  if (!confirm('Use ' + f + ' L per lap from iRacing as ' + who + ' fuel per lap?\n\n'
+    + 'Planned is ' + (isFinite(tgt.planned) ? tgt.planned.toFixed(2) : 'not set')
+    + '. Stint laps and fuel targets will be recalculated.')) return false;
+  if (tgt.kind === 'driver') S.drivers[tgt.idx].fpl = f;
+  else S.config.fpl = f;
+  try { buildStints(); } catch (e) {}
+  persist();
+  try { populateConfig(); renderDriverList(); renderSchedule(); updateDash(); } catch (e) {}
+  return true;
+}
+
+function liveCarFor(id) {
+  return LIVE_CAR[id] || (!Object.keys(S.entries || {}).length ? LIVE_CAR[LIVE_ENTRY] : null) || null;
 }
 
 const _liveKinds = new Set();

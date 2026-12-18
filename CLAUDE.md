@@ -440,3 +440,12 @@ Ask before generating code.
 
 Verify before claiming something works. He has been burned by tools that
 reported success while doing nothing.
+
+## iRacing bridge (build 2026-12-18.2)
+
+- `bridge/luminary_bridge.py`: stdlib Python 3.8+, runs on each rig, reads iRacing shared memory, POSTs to `/team/<key>/live`. `bridge/README.md` is the rig setup guide.
+- Worker: `/team/<key>/live` accepts only paths `e/<entry>/live/(track|fuel|swap/<lap>)`, max 20 patches and 16 KB a request, 10 requests per 10 s per rig. Same last-write-wins store and broadcast as the socket.
+- App: `js/live.js` keeps `LIVE_CAR[entry]`; fresh swaps (under 30 min) close the open stint once (raceLog `bridge: 'swap/<lap>'`). v2 Pit Wall shows the live card (`renderLiveCar`); v1 shows nothing new.
+- The event's planned fuel per lap is the AVERAGE of the drivers' fpl (syncAvg overwrites `S.config.fpl` in buildStints), so "Use" writes the measured figure to the matching driver by name or handle.
+- Tests: `node --import ./bridge/tests/register.mjs --test bridge/tests/worker-live.test.mjs bridge/tests/e2e.test.mjs` (run the files, not the folder); `python3 bridge/tests/test_bridge.py` (uses pyirsdk as an oracle if installed); `bridge/tests/live-card.browser.mjs` needs puppeteer and a static server on 127.0.0.1:5173 with `/__harness/` mapped to `tools/`.
+- Untested: real iRacing, Windows shared memory, iPhone.

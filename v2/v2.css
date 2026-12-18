@@ -123,6 +123,20 @@ body{
 .qbtn:active{background:var(--s3);}
 .qbtn.danger{color:var(--red);}
 
+/* Live data from the iRacing bridge */
+.live-car{margin-bottom:var(--sp3);}
+.live-car .tile{background:var(--s2);}
+.live-car .tile .s{font-size:var(--f1);color:var(--tx3);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.live-head{display:flex;align-items:center;gap:var(--sp2);font-size:var(--f1);
+  color:var(--tx2);margin-bottom:var(--sp2);}
+.live-head .dot{width:10px;height:10px;border-radius:50%;background:var(--tx3);flex-shrink:0;}
+.live-head .dot.ok{background:var(--green);box-shadow:0 0 8px rgba(74,222,128,.6);}
+.live-head .dot.warn{background:var(--amber);}
+.live-note{font-size:var(--f1);color:var(--tx3);}
+.live-note:empty{display:none;}
+.live-use{width:100%;margin-top:var(--sp2);color:var(--green);}
+
 .feed{display:flex;flex-direction:column;gap:var(--sp1);}
 .feed-row{display:flex;gap:var(--sp2);align-items:baseline;font-size:var(--f2);
   color:var(--tx2);padding:var(--sp1) 0;}

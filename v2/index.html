@@ -94,6 +94,19 @@
       <div class="tile"><div class="k">In-game</div><div class="v" id="race-ig">—</div></div>
     </div>
 
+    <!-- iRacing bridge. Hidden until a bridge has reported for this car. -->
+    <div class="v2-card live-car" id="live-car" style="display:none">
+      <div class="live-head"><span class="dot" id="live-car-dot"></span><span id="live-car-src">iRacing</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Fuel</div><div class="v" id="lc-fuel">—</div></div>
+        <div class="tile"><div class="k">Per lap</div><div class="v" id="lc-fpl">—</div><div class="s" id="lc-fpl-sub"></div></div>
+        <div class="tile"><div class="k">Laps of fuel</div><div class="v" id="lc-left">—</div></div>
+        <div class="tile"><div class="k">Lap</div><div class="v" id="lc-lap">—</div><div class="s" id="lc-lap-sub"></div></div>
+      </div>
+      <div class="live-note" id="lc-note"></div>
+      <button class="qbtn live-use" id="lc-use" data-v2act="use-live-fpl" style="display:none"></button>
+    </div>
+
     <div class="quick">
       <button class="qbtn" data-action="log.quick" data-type="pit-in">Pit In</button>
       <button class="qbtn" data-action="log.quick" data-type="pit-out">Pit Out</button>

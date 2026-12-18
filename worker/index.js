@@ -43,6 +43,18 @@ const MAX_MESSAGE_BYTES = 128 * 1024;   // a single patch is tiny; this is slack
 const MAX_FIELDS = 5000;                // guard against unbounded state growth
 const PROTOCOL = 1;
 
+/* The iRacing bridge (bridge/luminary_bridge.py) posts here over plain HTTP.
+   It can ONLY write live telemetry paths, never config, stints or drivers, so
+   a bridge left running on a teammate's rig, or a leaked bridge config file,
+   cannot damage the race plan. The team key is still the credential, exactly
+   as for the app: a bridge is no more trusted than a teammate's phone. */
+const LIVE_PATH_RE = /^e\/[A-Za-z0-9_-]{1,40}\/live\/(track|fuel|swap\/\d{1,4})$/;
+const LIVE_MAX_BODY = 16 * 1024;
+const LIVE_MAX_PATCHES = 20;
+const LIVE_MAX_VALUE = 2048;            // one telemetry record is ~200 bytes
+const LIVE_RATE_WINDOW_MS = 10000;      // per bridge: 10 posts per 10 seconds
+const LIVE_RATE_MAX = 10;
+
 /* Team keys are the entire access control story, so they are generated here
    rather than being chosen by a human. 160 bits of randomness, lowercase
    base36, in readable groups. */
@@ -95,8 +107,12 @@ export default {
 
     // /team/<key>/ws  -> WebSocket
     // /team/<key>/state -> read-only snapshot, handy for debugging
-    const m = path.match(/^\/team\/([^/]+)\/(ws|state)$/);
+    // /team/<key>/live  -> POST from the iRacing bridge
+    const m = path.match(/^\/team\/([^/]+)\/(ws|state|live)$/);
     if (m) {
+      if (m[2] === 'live' && request.method !== 'POST') {
+        return json({ ok: false, error: 'POST only' }, 405);
+      }
       const teamKey = decodeURIComponent(m[1]).toLowerCase();
       if (!KEY_RE.test(teamKey)) {
         return json({ ok: false, error: 'bad team key' }, 400);
@@ -149,6 +165,8 @@ export class TeamRoom extends DurableObject {
       return json({ ok: true, ...snap });
     }
 
+    if (url.pathname.endsWith('/live')) return this.handleLive(request);
+
     if (request.headers.get('Upgrade') !== 'websocket') {
       return json({ ok: false, error: 'expected websocket upgrade' }, 426);
     }
@@ -200,6 +218,82 @@ export class TeamRoom extends DurableObject {
     }
   }
 
+  /* The one place a field is written, shared by app sockets and the bridge.
+     Last write wins per field: a patch that lost the race is dropped and the
+     caller is told the winning value, so a device that was offline cannot
+     silently clobber newer data when it reconnects and flushes. */
+  async applyPatch(path, value, ts, clientId, exclude) {
+    const key = 'f:' + path;
+    const prev = await this.ctx.storage.get(key);
+    if (prev && prev.ts > ts) return { status: 'stale', prev };
+
+    if (!prev) {
+      const count = (await this.ctx.storage.list({ prefix: 'f:', limit: MAX_FIELDS + 1 })).size;
+      if (count >= MAX_FIELDS) return { status: 'full' };
+    }
+
+    const rec = { value, ts, clientId };
+    await this.ctx.storage.put(key, rec);
+
+    this.broadcast({
+      type: 'patch', path, value: rec.value, ts: rec.ts,
+      clientId: rec.clientId, serverTs: Date.now()
+    }, exclude);
+    return { status: 'ok', rec };
+  }
+
+  /* POST /team/<key>/live from the iRacing bridge.
+     Body: { source, patches: [{ path, value, ts }] }
+     Replies with each patch's fate and the entry's current live fields, which
+     is how a teammate's bridge knows the driving rig is already reporting and
+     it can stay quiet. */
+  async handleLive(request) {
+    const text = await request.text();
+    if (text.length > LIVE_MAX_BODY) return json({ ok: false, error: 'body too large' }, 413);
+    let body;
+    try { body = JSON.parse(text); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+
+    const source = String((body && body.source) || 'bridge').replace(/[^\w .@-]/g, '').slice(0, 40) || 'bridge';
+    const patches = Array.isArray(body && body.patches) ? body.patches : null;
+    if (!patches || !patches.length) return json({ ok: false, error: 'no patches' }, 400);
+    if (patches.length > LIVE_MAX_PATCHES) return json({ ok: false, error: 'too many patches' }, 400);
+
+    // Rate limit per bridge. In memory only, so it resets when the object
+    // hibernates; that is fine, it exists to stop a runaway loop, not an attacker
+    // (an attacker with the key could already edit everything through the app).
+    if (!this.liveHits) this.liveHits = new Map();
+    const now = Date.now();
+    const hits = (this.liveHits.get(source) || []).filter(t => now - t < LIVE_RATE_WINDOW_MS);
+    if (hits.length >= LIVE_RATE_MAX) {
+      return json({ ok: false, error: 'slow down', retryMs: LIVE_RATE_WINDOW_MS }, 429);
+    }
+    hits.push(now);
+    this.liveHits.set(source, hits);
+
+    const results = [];
+    const entries = new Set();
+    for (const p of patches) {
+      const path = String((p && p.path) || '');
+      if (!LIVE_PATH_RE.test(path)) { results.push({ path: path.slice(0, 80), status: 'bad path' }); continue; }
+      const enc = JSON.stringify(p.value === undefined ? null : p.value);
+      if (enc.length > LIVE_MAX_VALUE) { results.push({ path, status: 'too large' }); continue; }
+      // A bridge clock running fast must not win every future race for the
+      // field, so a timestamp from the future is pulled back to now.
+      let ts = Number(p.ts) || now;
+      if (ts > now) ts = now;
+      const r = await this.applyPatch(path, JSON.parse(enc), ts, 'bridge:' + source, null);
+      results.push({ path, status: r.status });
+      entries.add(path.split('/')[1]);
+    }
+
+    const live = {};
+    for (const id of entries) {
+      const map = await this.ctx.storage.list({ prefix: 'f:e/' + id + '/live/' });
+      for (const [k, v] of map) live[k.slice(2)] = { value: v.value, ts: v.ts, clientId: v.clientId };
+    }
+    return json({ ok: true, results, live, serverTs: now });
+  }
+
   async webSocketMessage(ws, raw) {
     if (typeof raw !== 'string') return;
     if (raw.length > MAX_MESSAGE_BYTES) {
@@ -232,42 +326,20 @@ export class TeamRoom extends DurableObject {
         return;
       }
       const ts = Number(msg.ts) || Date.now();
-      const key = 'f:' + path;
-      const prev = await this.ctx.storage.get(key);
-
-      // Last write wins per field. A patch that lost the race is dropped and the
-      // sender is told the winning value, so a device that was offline cannot
-      // silently clobber newer data when it reconnects and flushes.
-      if (prev && prev.ts > ts) {
+      const r = await this.applyPatch(path, msg.value, ts, who.clientId || msg.clientId || null, ws);
+      if (r.status === 'stale') {
         ws.send(JSON.stringify({
           type: 'rejected', path, reason: 'stale',
-          value: prev.value, ts: prev.ts, serverTs: Date.now()
+          value: r.prev.value, ts: r.prev.ts, serverTs: Date.now()
         }));
         return;
       }
-
-      if (!prev) {
-        const count = (await this.ctx.storage.list({ prefix: 'f:', limit: MAX_FIELDS + 1 })).size;
-        if (count >= MAX_FIELDS) {
-          ws.send(JSON.stringify({ type: 'error', error: 'field limit reached' }));
-          return;
-        }
+      if (r.status === 'full') {
+        ws.send(JSON.stringify({ type: 'error', error: 'field limit reached' }));
+        return;
       }
-
-      const rec = { value: msg.value, ts, clientId: who.clientId || msg.clientId || null };
-      await this.ctx.storage.put(key, rec);
-
-      this.broadcast({
-        type: 'patch',
-        path,
-        value: rec.value,
-        ts: rec.ts,
-        clientId: rec.clientId,
-        serverTs: Date.now()
-      }, ws);
-
       // Acknowledge to the sender so the client can retire its pending queue.
-      ws.send(JSON.stringify({ type: 'ack', path, ts: rec.ts, serverTs: Date.now() }));
+      ws.send(JSON.stringify({ type: 'ack', path, ts: r.rec.ts, serverTs: Date.now() }));
       return;
     }
 

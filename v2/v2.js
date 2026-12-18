@@ -8,7 +8,7 @@
 
    main.js (v1's boot) is NOT loaded. This is the boot sequence instead. */
 
-const V2_BUILD = '2026-12-18.1';
+const V2_BUILD = '2026-12-18.2';
 
 const q = s => document.querySelector(s);
 const qa = s => [...document.querySelectorAll(s)];
@@ -93,8 +93,11 @@ function renderPitWall() {
   q('#race-next').textContent = next ? (drvLabel(next.driver) || 'Needs driver') : '—';
   q('#race-next-sub').textContent = next ? ('Stint #' + next.num) : '';
 
+  // Position: the bridge's live figure while it is fresh, else the last logged.
   const positions = stints.filter(s => s.position);
-  q('#race-pos').textContent = positions.length ? positions[positions.length - 1].position : '—';
+  const lt = liveTrackFresh(now);
+  q('#race-pos').textContent = lt && (lt.cpos || lt.pos) ? ordinal(lt.cpos || lt.pos)
+    : (positions.length ? positions[positions.length - 1].position : '—');
   q('#race-left').textContent = end ? (now >= end ? 'Done' : fmtDurHM(end - now)) : '—';
   q('#race-stint').textContent = cur ? ('#' + cur.num + ' / ' + stints.length)
     : (stints.length ? '– / ' + stints.length : '—');
@@ -106,6 +109,65 @@ function renderPitWall() {
     ig = pad2(Math.floor(mins / 60)) + ':' + pad2(mins % 60);
   }
   q('#race-ig').textContent = ig;
+  renderLiveCar(now);
+}
+
+/* ---------- PIT WALL: live data from the iRacing bridge ---------- */
+const LIVE_FRESH_MS = 3 * 60000;     // older than this and it is history, say so
+function liveTrackFresh(now) {
+  const car = typeof liveCarFor === 'function' ? liveCarFor(S.activeEntry) : null;
+  const t = car && car.track;
+  return t && t.t && now - t.t < LIVE_FRESH_MS ? t : null;
+}
+function fmtAgo(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? s + ' s ago' : s < 3600 ? Math.floor(s / 60) + ' min ago' : Math.floor(s / 3600) + ' h ago';
+}
+function fmtLapTime(sec) {
+  if (!sec || sec <= 0) return '';
+  const m = Math.floor(sec / 60), s = sec - m * 60;
+  return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+}
+function renderLiveCar(now) {
+  const box = q('#live-car');
+  if (!box) return;
+  const car = typeof liveCarFor === 'function' ? liveCarFor(S.activeEntry) : null;
+  const tr = car && car.track, fu = car && car.fuel;
+  if (!tr && !fu) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const newest = Math.max((tr && tr.t) || 0, (fu && fu.t) || 0);
+  const age = now - newest;
+  const dot = q('#live-car-dot');
+  dot.className = 'dot' + (age < 90000 ? ' ok' : age < LIVE_FRESH_MS ? ' warn' : '');
+  const src = (tr && tr.src) || (fu && fu.src) || 'bridge';
+  q('#live-car-src').textContent = 'iRacing via ' + src + ' · ' + fmtAgo(age)
+    + (tr && tr.sess && tr.sess !== 'Race' ? ' · ' + tr.sess : '');
+
+  // Fuel is only real if it came from the rig that is driving right now.
+  const fuelOk = fu && fu.t && now - fu.t < 10 * 60000;
+  q('#lc-fuel').textContent = fuelOk ? fu.fuel.toFixed(1) + ' L' : '—';
+  q('#lc-fpl').textContent = fuelOk && fu.fpl ? fu.fpl.toFixed(2) + ' L' : '—';
+  const tgt = fuelOk && typeof liveFuelTarget === 'function' ? liveFuelTarget(fu) : null;
+  const planned = tgt && tgt.kind !== 'nomatch' ? tgt.planned : NaN;
+  q('#lc-fpl-sub').textContent = fuelOk && fu.fpl
+    ? (isFinite(planned) ? (tgt.kind === 'driver' ? tgt.name.split(' ')[0] + "'s plan " : 'Plan ') + planned.toFixed(2) + ' · ' : '') + fu.n + ' green lap' + (fu.n === 1 ? '' : 's')
+    : (fuelOk ? 'Measuring, needs a full green lap' : '');
+  q('#lc-left').textContent = fuelOk && fu.lapsLeft ? fu.lapsLeft.toFixed(1) : '—';
+  q('#lc-lap').textContent = tr && tr.lap != null && tr.lap >= 0 ? tr.lap : '—';
+  q('#lc-lap-sub').textContent = tr ? [tr.drv, fmtLapTime(tr.last), tr.pit ? 'Pit road' : ''].filter(Boolean).join(' · ') : '';
+
+  let note = '';
+  if (!fuelOk) note = 'Fuel appears when the driver in the car runs the bridge on their rig.';
+  else if (fu.drv && tr && tr.drv && fu.drv !== tr.drv) note = 'Fuel is from ' + fu.drv + "'s stint; " + tr.drv + ' is driving now.';
+  if (fuelOk && tgt && tgt.kind === 'nomatch' && fu.n >= 3) note = (note ? note + ' ' : '') + (tgt.name || 'This driver') + ' is not on the driver list under that name, so the plan cannot use this figure yet.';
+  q('#lc-note').textContent = note;
+
+  // Offer to update the plan only once the figure is worth trusting.
+  const use = q('#lc-use');
+  const differs = fuelOk && fu.fpl && fu.n >= 3 && tgt && tgt.kind !== 'nomatch'
+    && (!isFinite(planned) || Math.abs(fu.fpl - planned) >= 0.02);
+  use.style.display = differs ? '' : 'none';
+  if (differs) use.textContent = 'Use ' + fu.fpl.toFixed(2) + ' L/lap' + (tgt.kind === 'driver' ? ' for ' + tgt.name.split(' ')[0] : ' in the plan');
 }
 
 /* ---------- STRATEGY: stints as cards ---------- */
@@ -219,6 +281,7 @@ function v2Init() {
     if (act === 'entry-go') { switchEntry(a.dataset.id); closeSheets(); v2Go(V2_SCREEN); }
     else if (act === 'entry-new') { addEntry(); renderEntriesSheet(); v2Render(); }
     else if (act === 'entry-del') { deleteEntry(a.dataset.id); renderEntriesSheet(); v2Render(); }
+    else if (act === 'use-live-fpl') { useLiveFuel(); v2Render(); }
   });
 
   initDelegation();          // v1's dispatcher drives every shared component
