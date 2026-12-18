@@ -12,6 +12,14 @@ Sync backend: https://luminary-sync.mjk3888.workers.dev
 
 ## Right now (2026-08-16, build 2026-08-16.19)
 
+**2026-12-18, build 2026-12-18.1:** bug fix release. Deleting a driver no longer
+shifts availability onto the wrong driver (`shiftAvailAfterDelete` in drivers.js).
+Renaming a driver carries stints, testing notes, race log and quali pick
+(`renameDriverRefs`). All user text in rendered HTML goes through `esc()` in
+data.js. A reserve of 0 and green of 0 are honored (`numOr()` in state.js).
+v2 Strategy times are labeled GMT. v2 is cached for offline use (see below).
+Tested in Chromium only, not yet on a real iPhone.
+
 Everything below is committed, pushed and live. Nothing is half-finished.
 
 **There are TWO apps in this repo and both are live.**
@@ -52,8 +60,9 @@ than deleting anything.
 **If he reports a problem, check the build number FIRST** (foot of v1's Config
 tab, foot of v2's Team screen). An installed PWA serves the previous version on
 the first load after a deploy and needs opening twice. Two false bug reports so
-far. Note `/v2/` bypasses the service worker entirely so it should NOT have this
-problem; v1 still does.
+far. Since build 2026-12-18.1, `/v2/` goes through the service worker too, but
+network first (3.5 s timeout, then cache), so online it still gets the newest
+build on the first open and it now also opens offline. v1 is still cache first.
 
 **Nothing on the phone or PC is precious.** Michael has confirmed there is no
 event data worth preserving, so migrations and destructive tests are safe. Ask

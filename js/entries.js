@@ -178,7 +178,7 @@ function entrySummary(id) {
   const h = Math.floor(th), m = Math.round((th - h) * 60);
   const d = new Date(c.date + 'T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z');
   if (isNaN(d)) return out;
-  const green = d.getTime() + (parseInt(c.green) || 40) * 60000;
+  const green = d.getTime() + numOr(c.green, 40) * 60000;
   const end = green + (parseFloat(c.dur) || 0) * 3600000;
   const now = Date.now();
 
@@ -224,20 +224,20 @@ function renderEntries() {
     const active = id === S.activeEntry;
     const col = s.status === 'live' ? 'var(--green)' : s.status === 'pre' ? 'var(--yellow)' : 'var(--muted)';
     const sub = [s.car, s.track].filter(Boolean).join(' · ') || 'Not set up yet';
-    return `<div class="entry-card${active ? ' active' : ''}" data-action="entries.switch" data-id="${id}">
+    return `<div class="entry-card${active ? ' active' : ''}" data-action="entries.switch" data-id="${esc(id)}">
       <div style="flex:1;min-width:0">
-        <div class="entry-name">${active ? '▸ ' : ''}${s.name}</div>
-        <div class="entry-sub">${sub}</div>
+        <div class="entry-name">${active ? '▸ ' : ''}${esc(s.name)}</div>
+        <div class="entry-sub">${esc(sub)}</div>
         <div class="entry-live" style="color:${col}">
           ${s.status === 'live' ? '● LIVE' : s.status === 'pre' ? '○ Scheduled' : s.status === 'done' ? '✓ Finished' : '· Idle'}
-          ${s.driver ? ' · ' + s.driver + (s.stint ? ' ' + s.stint : '') : ''}
+          ${s.driver ? ' · ' + esc(s.driver) + (s.stint ? ' ' + esc(s.stint) : '') : ''}
           ${s.remaining ? ' · ' + s.remaining : ''}
-          ${s.position ? ' · ' + s.position : ''}
+          ${s.position ? ' · ' + esc(s.position) : ''}
         </div>
       </div>
       <div class="brow" style="flex-shrink:0;gap:6px">
-        <button class="btn xs" data-action="entries.rename" data-id="${id}">Rename</button>
-        <button class="btn xs rd" data-action="entries.delete" data-id="${id}">✕</button>
+        <button class="btn xs" data-action="entries.rename" data-id="${esc(id)}">Rename</button>
+        <button class="btn xs rd" data-action="entries.delete" data-id="${esc(id)}">✕</button>
       </div>
     </div>`;
   }).join('');

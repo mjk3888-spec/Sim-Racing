@@ -21,7 +21,7 @@
    GitHub Pages serves the site from a project subpath (user.github.io/repo/).
    ========================================================================== */
 
-const CACHE_VERSION = '2026-08-16.19';
+const CACHE_VERSION = '2026-12-18.1';
 const SHELL_CACHE = 'luminary-shell-' + CACHE_VERSION;
 const RUNTIME_CACHE = 'luminary-runtime-' + CACHE_VERSION;
 
@@ -53,7 +53,11 @@ const SHELL = [
   './js/actions.js',
   './js/main.js',
   './js/pwa.js',
-  // v2 is deliberately absent: it bypasses this worker entirely (see fetch).
+  // v2: network first, this copy only used when there is no signal (see fetch).
+  './v2/index.html',
+  './v2/v2.js',
+  './v2/v2.css',
+  './v2/components.css',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
@@ -172,27 +176,63 @@ async function handleRuntimeAsset(event) {
   return response || new Response('', { status: 504 });
 }
 
+/* v2 pages and everything they load: NETWORK FIRST, cache as the fallback.
+
+   v2 used to bypass this worker completely, which kept it always fresh but
+   meant it could not open with no signal at all. Network first keeps the
+   "always the latest build" property whenever there is a connection, and the
+   copy saved here is only used when the network fails or takes longer than
+   V2_NET_TIMEOUT_MS, which is the pit-lane-with-one-bar case. Each successful
+   network response refreshes the saved copy, so the offline copy is always
+   the last version that actually loaded on this device. */
+const V2_NET_TIMEOUT_MS = 3500;
+function isV2(request) {
+  if (new URL(request.url).pathname.includes('/v2/')) return true;
+  // Shared ../js and ../styles files requested BY a v2 page.
+  return !!(request.referrer && request.referrer.includes('/v2/'));
+}
+async function handleV2(event) {
+  const request = event.request;
+  const cache = await caches.open(SHELL_CACHE);
+  const network = fetch(request).then((response) => {
+    if (response && response.ok && new URL(request.url).origin === self.location.origin) {
+      cache.put(request, response.clone());
+    }
+    return response;
+  });
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), V2_NET_TIMEOUT_MS));
+  try {
+    const first = await Promise.race([network, timeout]);
+    if (first) return first;
+  } catch (e) { /* offline: fall through to the saved copy */ }
+  const cached = (await cache.match(request, { ignoreSearch: true }))
+    || (request.mode === 'navigate' ? await cache.match('./v2/index.html') : null)
+    || (await caches.match(request, { ignoreSearch: true }));
+  if (cached) {
+    event.waitUntil(network.catch(() => {}));  // still refresh when it lands
+    return cached;
+  }
+  try { return await network; } catch (e) {
+    return new Response('Offline: open Luminary v2 once with a connection first.', {
+      status: 503, headers: { 'Content-Type': 'text/plain' }
+    });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return; // sync POSTs etc. always hit the network
 
-  /* /v2/ IS DELIBERATELY NOT CACHED AT ALL.
-
-     Two bugs made v2 impossible to update, and both come from this worker being
-     written when only one page existed:
-
-     1. handleNavigation() answers EVERY navigation in scope with the cached
-        './index.html', which is v1's. Navigating to /v2/ therefore served v1's
-        markup under the v2 URL.
-     2. handleSameOriginAsset() is cache-first with NO revalidation, so once
-        v2.js was cached it was frozen until the whole cache version changed.
-
-     Together, closing and reopening the app could never pick up a new v2. While
-     v2 is an actively changing comparison build, correctness beats offline
-     support, so it bypasses the worker entirely and always comes from the
-     network. If v2 ever becomes the main app this needs proper per-page
-     handling, not this shortcut. */
-  if (new URL(request.url).pathname.includes('/v2/')) return;
+  /* v2 has its own network-first handling, above. It used to bypass this worker
+     entirely because handleNavigation() answers every navigation with v1's
+     index.html and the cache-first asset path never revalidates; routing v2
+     here keeps it fresh online and lets it open offline. */
+  if (isV2(request)) {
+    if (new URL(request.url).origin === self.location.origin || request.mode === 'navigate') {
+      event.respondWith(handleV2(event));
+      return;
+    }
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(event));

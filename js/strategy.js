@@ -19,7 +19,7 @@ function prefillCompare(){
   if(src.fpl||c.fpl)sv('cmp-burn',src.fpl||c.fpl||'');
   if(src.fslap||c.fslap)sv('cmp-fslap',src.fslap||c.fslap||'');
   if(src.fsburn||c.fsburn)sv('cmp-fsburn',src.fsburn||c.fsburn||'');
-  const tank=parseFloat(c.tank)||110;const reserve=parseFloat(c.res)||4;
+  const tank=parseFloat(c.tank)||110;const reserve=numOr(c.res,4);
   sv('cmp-usable',Math.max(0,tank-reserve));
   // Time remaining from live race if running, else full duration
   const start=raceStart();const now=Date.now();

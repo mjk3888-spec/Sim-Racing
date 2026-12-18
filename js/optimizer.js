@@ -13,7 +13,7 @@ function optimizeStints(fillGapsOnly){
   const mode=gv('opt-mode')||'race-pace';
   const c=S.config;
   const tank=parseFloat(c.tank)||110;
-  const res=parseFloat(c.res)||4;
+  const res=numOr(c.res,4);
   const pitMs=parsePit(c.pit)*1000;
   const raceDurMs=parseFloat(c.dur||24)*3600000;
   const targetMs=raceDurMs/Math.max(1,S.drivers.length);

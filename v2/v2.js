@@ -8,7 +8,7 @@
 
    main.js (v1's boot) is NOT loaded. This is the boot sequence instead. */
 
-const V2_BUILD = '2026-08-16.19';
+const V2_BUILD = '2026-12-18.1';
 
 const q = s => document.querySelector(s);
 const qa = s => [...document.querySelectorAll(s)];
@@ -122,10 +122,10 @@ function renderStintCards() {
     return '<div class="stint' + (live ? ' live' : '') + (s.done ? ' done' : '')
       + '" data-action="stint.note" data-i="' + i + '">'
       + '<div class="n">' + s.num + '</div>'
-      + '<div><div class="who">' + (drvLabel(s.driver) || 'Needs driver') + '</div>'
-      + '<div class="when">' + fmtGMT(new Date(s.startMs)) + ' → ' + fmtGMT(new Date(s.endMs))
+      + '<div><div class="who">' + esc(drvLabel(s.driver) || 'Needs driver') + '</div>'
+      + '<div class="when">' + fmtGMT(new Date(s.startMs)) + ' → ' + fmtGMT(new Date(s.endMs)) + ' GMT'
       + (s.laps ? ' · ' + s.laps + ' laps' : '')
-      + (s.position ? ' · ' + s.position : '')
+      + (s.position ? ' · ' + esc(s.position) : '')
       + (s.damage ? ' · ⚠' : '') + '</div></div>'
       + '<div class="go">›</div></div>';
   }).join('');
@@ -137,12 +137,12 @@ function renderEntriesSheet() {
   const ids = Object.keys(S.entries || {});
   q('#v2-entries').innerHTML = ids.map(id => {
     const s = entrySummary(id);
-    return '<div class="ecard' + (id === S.activeEntry ? ' on' : '') + '" data-v2act="entry-go" data-id="' + id + '">'
-      + '<div class="nm"><b>' + s.name + '</b><span>'
-      + ([s.car, s.track].filter(Boolean).join(' · ') || 'Not set up')
-      + (s.driver ? ' · ' + s.driver : '') + (s.remaining ? ' · ' + s.remaining : '')
+    return '<div class="ecard' + (id === S.activeEntry ? ' on' : '') + '" data-v2act="entry-go" data-id="' + esc(id) + '">'
+      + '<div class="nm"><b>' + esc(s.name) + '</b><span>'
+      + esc([s.car, s.track].filter(Boolean).join(' · ') || 'Not set up')
+      + (s.driver ? ' · ' + esc(s.driver) : '') + (s.remaining ? ' · ' + s.remaining : '')
       + '</span></div>'
-      + '<button class="ecard-del" data-v2act="entry-del" data-id="' + id + '">✕</button></div>';
+      + '<button class="ecard-del" data-v2act="entry-del" data-id="' + esc(id) + '">✕</button></div>';
   }).join('');
 }
 
@@ -251,3 +251,12 @@ function v2Init() {
 }
 
 v2Init();
+
+/* Offline launch. The worker lives at the site root (it is shared with v1), so
+   v2 registers it with the root as scope. It serves v2 network first, so this
+   only ever matters when there is no signal. Never fatal: v2 works without it. */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+  });
+}

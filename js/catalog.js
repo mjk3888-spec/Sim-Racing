@@ -156,7 +156,7 @@ function fillPick(pickId, textId, values, current) {
   const known = cur && values.indexOf(cur) >= 0;
   pick.innerHTML =
     '<option value="">— Select —</option>' +
-    values.map(v => `<option value="${v}">${v}</option>`).join('') +
+    values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('') +
     `<option value="${PICK_CUSTOM}">Other / type it in</option>`;
   pick.value = known ? cur : (cur ? PICK_CUSTOM : '');
   txt.style.display = (cur && !known) ? '' : 'none';

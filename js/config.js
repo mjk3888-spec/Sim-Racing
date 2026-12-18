@@ -17,7 +17,7 @@ function buildTimeDDs(){
 function syncHourDrop(){const h=parseInt(gv('cfg-hour-h'))||0;const m=parseInt(gv('cfg-hour-m'))||0;S.config.hour=h+(m/60);}
 function syncDurDrop(){const h=parseInt(gv('cfg-dur-h'))||0;const m=parseInt(gv('cfg-dur-m'))||0;S.config.dur=h+(m/60);}
 function syncIghrDrop(){const h=parseInt(gv('cfg-ighr-h'))||0;const m=parseInt(gv('cfg-ighr-m'))||0;S.config.ighr=h+(m/60);}
-function raceStart(){const c=S.config;if(!c.date||c.hour===''||c.hour===null||c.hour===undefined)return null;const th=parseFloat(c.hour)||0;const h=Math.floor(th);const m=Math.round((th-h)*60);const d=new Date(c.date+'T'+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':00Z');if(isNaN(d))return null;return new Date(d.getTime()+(parseInt(c.green)||40)*60000);}
+function raceStart(){const c=S.config;if(!c.date||c.hour===''||c.hour===null||c.hour===undefined)return null;const th=parseFloat(c.hour)||0;const h=Math.floor(th);const m=Math.round((th-h)*60);const d=new Date(c.date+'T'+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':00Z');if(isNaN(d))return null;return new Date(d.getTime()+(numOr(c.green,40))*60000);}
 function buildHourOpts(){buildTZSelect();} // Legacy call — now builds timezone select
 
 // SIM MODE
@@ -46,7 +46,7 @@ function checkPrereqs(){
   ];
   const allMet=reqs.every(r=>r.met);
   const list=el('prereq-list');const block=el('prereq-block');const ready=el('prereq-ready');
-  if(list)list.innerHTML=reqs.map(r=>`<div class="prereq-item ${r.met?'met':''}"><span class="prereq-icon">${r.met?'✓':'✗'}</span><span>${r.label}</span></div>`).join('');
+  if(list)list.innerHTML=reqs.map(r=>`<div class="prereq-item ${r.met?'met':''}"><span class="prereq-icon">${r.met?'✓':'✗'}</span><span>${esc(r.label)}</span></div>`).join('');
   if(block)block.className=allMet?'card green-l':'card red-l';
   if(ready)ready.style.display=allMet?'block':'none';
   try{renderCollapseSummaries();}catch(e){}
@@ -69,7 +69,7 @@ function reanchorStints(){
 function sc(){
   const c=S.config;
   c.name=gv('cfg-name');c.car=gv('cfg-car');c.carClass=gv('cfg-class');c.track=gv('cfg-track');
-  c.sim=gv('cfg-sim');c.date=gv('cfg-date');c.green=gv('cfg-green')||40;
+  c.sim=gv('cfg-sim');c.date=gv('cfg-date');c.green=gv('cfg-green')===''?40:gv('cfg-green');
   c.tank=gv('cfg-tank');c.pit=gv('cfg-pit');c.res=gv('cfg-res');
   reanchorStints();
   persist();calcSummary();
@@ -78,7 +78,7 @@ function populateConfig(){
   const c=S.config;
   sv('cfg-name',c.name);sv('cfg-car',c.car);sv('cfg-class',c.carClass||'');sv('cfg-track',c.track);
   if(c.sim)sv('cfg-sim',c.sim);
-  sv('cfg-date',c.date);sv('cfg-green',c.green||40);
+  sv('cfg-date',c.date);sv('cfg-green',(c.green===''||c.green==null)?40:c.green);
   sv('cfg-tank',c.tank);sv('cfg-pit',c.pit);sv('cfg-res',c.res);
   if(c.hour!==''&&c.hour!==null&&c.hour!==undefined){const hh=Math.floor(parseFloat(c.hour)||0);const hm=Math.round(((parseFloat(c.hour)||0)-hh)*60);sv('cfg-hour-h',hh);sv('cfg-hour-m',hm);}
   if(c.dur){const dh=Math.floor(parseFloat(c.dur)||0);const dm=Math.round(((parseFloat(c.dur)||0)-dh)*60);sv('cfg-dur-h',dh);sv('cfg-dur-m',dm);}
@@ -111,7 +111,7 @@ function syncAvg(){
   }
 }
 function calcSummary(){
-  const c=S.config;const lapMs=parseLap(c.lap);const tank=parseFloat(c.tank)||110;const res=parseFloat(c.res)||4;const fpl=parseFloat(c.fpl)||3.79;
+  const c=S.config;const lapMs=parseLap(c.lap);const tank=parseFloat(c.tank)||110;const res=numOr(c.res,4);const fpl=parseFloat(c.fpl)||3.79;
   const e=el('cfg-calc');if(!e)return;
   if(!lapMs){e.innerHTML='<div style="color:var(--muted);font-size:0.68rem">Add driver pace data to calculate.</div>';return;}
   const laps=Math.floor((tank-res)/fpl);const dur=laps*lapMs;

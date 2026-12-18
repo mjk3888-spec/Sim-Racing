@@ -16,7 +16,7 @@ const DEFAULT_CHECKS={pre:[{id:'p1',text:'Setup file loaded and saved',done:fals
    old service worker cache long after a deploy, and "is my phone up to date?"
    is otherwise unanswerable without devtools.
    BUMP THIS TOGETHER WITH CACHE_VERSION IN sw.js ON EVERY RELEASE. */
-const APP_BUILD='2026-08-16.19';
+const APP_BUILD='2026-12-18.1';
 function showBuildStamp(){const e=el('build-stamp');if(e)e.textContent=APP_BUILD;}
 
 const DRV_COLORS=['#DFFF00','#8EC7E6','#FF8A1C','#39FF14','#C060E8','#FF6030'];
@@ -106,12 +106,17 @@ function detectFlagMode(){
     FLAG_MODE=colored?'emoji':'css';
   }catch(e){FLAG_MODE='css';}
 }
+/* HTML-escape any user-typed or synced text before it goes into innerHTML.
+   Names, goals, notes and positions are typed by people and arrive from
+   teammates over live sync, so without this a "<" in a note breaks the page and
+   a crafted one runs code on every connected device. */
+function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function flagHTML(d,size){
   if(!d||!d.country)return'';
   if(FLAG_MODE===null)detectFlagMode();
   const sz=size||'14px';
   if(FLAG_MODE==='emoji')return`<span style="font-size:${sz};vertical-align:middle;flex-shrink:0;margin-right:3px;text-transform:none">${emojiFlag(d.country)}</span>`;
-  return`<span class="fi fi-${d.country.toLowerCase()}" style="font-size:${sz};border-radius:2px;vertical-align:middle;flex-shrink:0;margin-right:3px"></span>`;
+  return`<span class="fi fi-${esc(d.country.toLowerCase())}" style="font-size:${sz};border-radius:2px;vertical-align:middle;flex-shrink:0;margin-right:3px"></span>`;
 }
 function flagText(d){
   if(!d||!d.country)return'';

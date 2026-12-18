@@ -531,7 +531,7 @@ function renderTeamIdentity() {
   const prev = el('team-logo-preview');
   if (prev) {
     prev.innerHTML = t.logo
-      ? '<img src="' + t.logo + '" alt="" style="max-height:46px;max-width:150px;display:block">'
+      ? '<img src="' + esc(t.logo) + '" alt="" style="max-height:46px;max-width:150px;display:block">'
       : '<span style="font-family:var(--mono);font-size:var(--fs-sm);color:var(--muted);text-transform:none">Using the Luminary mark</span>';
   }
   const nameSlot = el('team-name-display');
@@ -624,8 +624,8 @@ function renderSyncSummary() {
   }
   e.innerHTML = '<div style="font-family:var(--mono);font-size:var(--fs-md);color:var(--text-mid);text-transform:none">'
     + '<span style="color:' + (_liveOpen ? 'var(--green)' : 'var(--yellow)') + '">●</span> '
-    + (_liveOpen ? 'Synced' : 'Connecting') + (nm ? ' · ' + nm : '')
-    + '<br><span style="color:var(--muted);font-size:var(--fs-sm)">Key: ' + LIVE_KEY + '</span></div>';
+    + (_liveOpen ? 'Synced' : 'Connecting') + (nm ? ' · ' + esc(nm) : '')
+    + '<br><span style="color:var(--muted);font-size:var(--fs-sm)">Key: ' + esc(LIVE_KEY) + '</span></div>';
 }
 
 /* ---------- team name + password ---------- */

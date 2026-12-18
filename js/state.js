@@ -10,6 +10,11 @@
 
 let S={team:{name:'',logo:''},config:{name:'',car:'',carClass:'',track:'',sim:'',date:'',hour:'',dur:'',green:40,ighr:'',lap:'',fpl:'',fslap:'',fsburn:'',tank:'110',pit:'1:10',res:'4'},drivers:[{id:1,name:'Driver 1',handle:'',ir:0,tz:'America/New_York',gmt:-5,tzabbr:'ET',country:'',countryName:'',countryFlag:'',color:'#DFFF00',maxConsec:2,timefmt:'12',lap:'',fpl:'',fslap:'',fsburn:'',settings:{}},{id:2,name:'Driver 2',handle:'',ir:0,tz:'America/Chicago',gmt:-6,tzabbr:'CT',country:'',countryName:'',countryFlag:'',color:'#8EC7E6',maxConsec:2,timefmt:'12',lap:'',fpl:'',fslap:'',fsburn:'',settings:{}},{id:3,name:'Driver 3',handle:'',ir:0,tz:'America/Los_Angeles',gmt:-8,tzabbr:'PT',country:'',countryName:'',countryFlag:'',color:'#FF8A1C',maxConsec:2,timefmt:'12',lap:'',fpl:'',fslap:'',fsburn:'',settings:{}}],settingCols:JSON.parse(JSON.stringify(DC)),stints:[],avail:{},goals:[],checks:JSON.parse(JSON.stringify(DEFAULT_CHECKS)),tnotes:[],schMeta:{},raceLog:[],editDrvIdx:null};
 
+/* A number from a form field, falling back to a default ONLY when the field is
+   blank or not a number. The old pattern, parseFloat(x)||4, also replaced a
+   genuine 0 with the default: a fuel reserve of 0 L silently planned with 4 L,
+   and a green flag 0 minutes after session start silently became 40. */
+function numOr(v,def){const n=parseFloat(v);return isNaN(n)?def:n;}
 function gv(id){const e=document.getElementById(id);return e?e.value:'';}
 function sv(id,v){const e=document.getElementById(id);if(e)e.value=(v===null||v===undefined)?'':v;}
 function el(id){return document.getElementById(id);}
