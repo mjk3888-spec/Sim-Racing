@@ -8,7 +8,7 @@
 
    main.js (v1's boot) is NOT loaded. This is the boot sequence instead. */
 
-const V2_BUILD = '2026-12-18.2';
+const V2_BUILD = '2026-12-18.3';
 
 const q = s => document.querySelector(s);
 const qa = s => [...document.querySelectorAll(s)];

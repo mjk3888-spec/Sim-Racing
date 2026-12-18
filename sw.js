@@ -21,7 +21,7 @@
    GitHub Pages serves the site from a project subpath (user.github.io/repo/).
    ========================================================================== */
 
-const CACHE_VERSION = '2026-12-18.2';
+const CACHE_VERSION = '2026-12-18.3';
 const SHELL_CACHE = 'luminary-shell-' + CACHE_VERSION;
 const RUNTIME_CACHE = 'luminary-runtime-' + CACHE_VERSION;
 
@@ -109,6 +109,12 @@ async function notifyClientsOfUpdate() {
 
 /* Navigations: cached shell first (instant, offline-capable), network
    revalidation in the background with change detection. */
+function isAppShellNav(request) {
+  const path = new URL(request.url).pathname;
+  const base = new URL('./', self.location).pathname; // '/Sim-Racing/' on Pages
+  return path === base || path === base + 'index.html';
+}
+
 async function handleNavigation(event) {
   const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match('./index.html');
@@ -235,6 +241,12 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
+    /* Only the app itself gets the cached shell. handleNavigation() saves what
+       it fetches as './index.html', so letting any other page in scope through
+       (sync-check.html, a docs page, a file opened directly) replaced the saved
+       app with that page, and the next app launch showed it once. Other pages
+       now just load from the network as if there were no worker. */
+    if (!isAppShellNav(request)) return;
     event.respondWith(handleNavigation(event));
     return;
   }

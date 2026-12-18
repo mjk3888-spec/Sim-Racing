@@ -19,6 +19,10 @@ Renaming a driver carries stints, testing notes, race log and quali pick
 data.js. A reserve of 0 and green of 0 are honored (`numOr()` in state.js).
 v2 Strategy times are labeled GMT. v2 is cached for offline use (see below).
 Tested in Chromium only, not yet on a real iPhone.
+**Build 2026-12-18.3:** the service worker gives the cached app shell only to
+navigations to the site root or index.html (`isAppShellNav` in sw.js). Before,
+any page opened in scope was saved over './index.html', so the next launch
+showed that page once.
 
 Everything below is committed, pushed and live. Nothing is half-finished.
 
